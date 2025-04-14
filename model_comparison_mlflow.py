@@ -1,3 +1,17 @@
+"""
+MLflow-based Handwriting Recognition Model Comparison
+
+This script implements a systematic comparison of handwriting recognition models using MLflow 
+for experiment tracking. It trains multiple model configurations with different random seeds
+and logs metrics, parameters, and artifacts for comparison.
+
+The script handles:
+- Data preparation and splitting
+- Model training with different configurations
+- Metric tracking and visualization
+- Model versioning and artifact logging
+"""
+
 import mlflow
 import mlflow.keras
 import logging
@@ -7,38 +21,42 @@ import pandas as pd
 import os
 import tensorflow as tf
 from keras.layers import StringLookup
-import keras # Import keras directly
-import json # <-- Add json import
-import shutil # Make sure shutil is imported
+import keras
+import json
+import shutil
 from keras_pyfunc_wrapper import KerasWrapper 
 
-# Import necessary functions and classes from handwriting_recognition.py
 from handwriting_recognition import (
     prepare_dataset,
     build_model,
     calculate_edit_distance,
-    get_image_paths_and_labels, # Function to get paths/labels
-    clean_labels,             # Function to clean labels
-    base_path,                # Base path for data
+    get_image_paths_and_labels,
+    clean_labels,
+    base_path,
     batch_size,
     image_width,
     image_height,
-    # Removed imports of variables that are generated during runtime:
-    # words_list, train_img_paths, train_labels_cleaned, etc.
-    # validation_images, validation_labels
 )
 
-# Configure logging
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
 def load_initial_data(data_path):
-    """Loads the initial list of word samples."""
+    """
+    Load and validate the initial dataset from the IAM handwriting database.
+    
+    Args:
+        data_path: Base directory containing the dataset files
+        
+    Returns:
+        list: Processed list of word samples
+        
+    Raises:
+        FileNotFoundError: If required dataset files are not found
+    """
     words_file_path = os.path.join(data_path, "words.txt")
     if not os.path.exists(words_file_path):
         logger.error(f"Words list file not found at: {words_file_path}")
-        # Add instructions on how to get the data if needed
-        logger.error("Please ensure the IAM dataset is downloaded and extracted correctly.")
         raise FileNotFoundError(f"Words list file not found: {words_file_path}")
 
     words_list_local = []
@@ -47,26 +65,37 @@ def load_initial_data(data_path):
             if line.startswith("#"):
                 continue
             line_split = line.split(" ")
-            if len(line_split) > 1 and line_split[1] != "err":  # Check for valid lines
+            if len(line_split) > 1 and line_split[1] != "err":
                 words_list_local.append(line.strip())
     logger.info(f"Loaded {len(words_list_local)} samples from {words_file_path}")
     return words_list_local
 
-
 def setup_mlflow_experiment():
-    """Configure MLflow experiment"""
+    """
+    Initialize and configure MLflow experiment for model tracking.
+    
+    Raises:
+        Exception: If MLflow experiment setup fails
+    """
     try:
         experiment_name = "Handwriting_Recognition_Comparison"
         mlflow.set_experiment(experiment_name)
-        # Using specific logging instead of autolog for more control
-        # mlflow.tensorflow.autolog(log_models=True)
         logger.info(f"MLflow experiment '{experiment_name}' configured successfully")
     except Exception as e:
         logger.error(f"Failed to setup MLflow experiment: {str(e)}")
         raise
 
 def create_train_val_test_split(words_list_local, seed):
-    """Create new dataset splits using different random seeds"""
+    """
+    Create dataset splits using specified random seed for reproducibility.
+    
+    Args:
+        words_list_local: Complete list of word samples
+        seed: Random seed for shuffling
+        
+    Returns:
+        tuple: (training samples, validation samples, test samples)
+    """
     try:
         np.random.seed(seed)
         words_shuffled = words_list_local.copy()
@@ -74,7 +103,7 @@ def create_train_val_test_split(words_list_local, seed):
 
         split_idx = int(0.9 * len(words_shuffled))
         train_samples = words_shuffled[:split_idx]
-        test_val_samples = words_shuffled[split_idx:] # Combined test/validation
+        test_val_samples = words_shuffled[split_idx:]
 
         val_split_idx = int(0.5 * len(test_val_samples))
         validation_samples = test_val_samples[:val_split_idx]
@@ -87,11 +116,16 @@ def create_train_val_test_split(words_list_local, seed):
         raise
 
 def plot_run_metrics(history, run_id):
-    """Generate and save training metrics plots"""
+    """
+    Generate and save visualization of training metrics.
+    
+    Args:
+        history: Training history object from model.fit()
+        run_id: MLflow run identifier
+    """
     try:
-        fig, axes = plt.subplots(1, 2, figsize=(15, 5)) # Use axes for clarity
+        fig, axes = plt.subplots(1, 2, figsize=(15, 5))
 
-        # Plot 1: Training & Validation Loss
         if 'loss' in history.history and 'val_loss' in history.history:
             axes[0].plot(history.history['loss'], label='Training Loss')
             axes[0].plot(history.history['val_loss'], label='Validation Loss')
@@ -102,8 +136,6 @@ def plot_run_metrics(history, run_id):
         else:
             logger.warning("Loss history not found for plotting.")
 
-
-        # Plot 2: Edit Distance (if available)
         if 'edit_distance' in history.history:
              axes[1].plot(history.history['edit_distance'], label='Avg Edit Distance (Validation)')
              axes[1].set_title('Average Edit Distance')
@@ -112,25 +144,30 @@ def plot_run_metrics(history, run_id):
              axes[1].legend()
         else:
              logger.warning("Edit distance history not found for plotting.")
-             # Optionally hide the second subplot if no edit distance data
              axes[1].set_visible(False)
-
 
         plot_path = f"training_metrics_{run_id}.png"
         plt.tight_layout()
         plt.savefig(plot_path)
         mlflow.log_artifact(plot_path)
-        plt.close(fig) # Close the specific figure
+        plt.close(fig)
         logger.info(f"Saved training metrics plot to {plot_path} and logged to MLflow")
 
     except Exception as e:
         logger.error(f"Failed to generate metric plots: {str(e)}")
-        # Don't raise here, allow the rest of the process to continue if possible
-        # raise
-
 
 def train_model_configuration(config, run_name, words_list_local):
-    """Train model with specific configuration and MLflow tracking"""
+    """
+    Train a model with specific configuration and track with MLflow.
+    
+    Args:
+        config: Dictionary containing model configuration parameters
+        run_name: Name for the MLflow run
+        words_list_local: Complete list of word samples
+        
+    Returns:
+        tuple: (final metrics dictionary, trained model)
+    """
     try:
         with mlflow.start_run(run_name=run_name) as run:
             run_id = run.info.run_id
@@ -354,32 +391,37 @@ def train_model_configuration(config, run_name, words_list_local):
         # raise # Optionally re-raise
 
 def main():
-    """Main execution function"""
+    """
+    Main execution function that orchestrates the model training experiment:
+    1. Sets up MLflow experiment tracking
+    2. Loads the training data
+    3. Trains multiple model configurations with different seeds
+    4. Logs metrics, parameters, and artifacts for comparison
+    5. Generates a summary of all training runs
+    """
     try:
         setup_mlflow_experiment()
-        words_list_main = load_initial_data(base_path) # Load data once
+        words_list_main = load_initial_data(base_path)
 
         if not words_list_main:
              logger.error("Could not load initial word list. Exiting.")
              return
 
-
-        # Define different model configurations
         configs = [
             {
                 "split_seed": 42,
-                "learning_rate": 0.001, # Note: LR currently not applied unless build_model/compile is modified
-                "epochs": 10 # Reduced for faster testing, increase for real runs
+                "learning_rate": 0.001,
+                "epochs": 1
             },
             { 
-                "split_seed": 123, # Different seed
+                "split_seed": 123,
                 "learning_rate": 0.001,
-                "epochs": 10 # Or desired epochs
+                "epochs": 10
             },
             { 
-                "split_seed": 456, # Different seed
+                "split_seed": 456,
                 "learning_rate": 0.001,
-                "epochs": 10 # Or desired epochs
+                "epochs": 10
             }
         ]
 

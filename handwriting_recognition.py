@@ -8,15 +8,11 @@ Accelerator: GPU
 """
 
 """
-## Introduction
-
-This example shows how the [Captcha OCR](https://keras.io/examples/vision/captcha_ocr/)
-example can be extended to the
-[IAM Dataset](https://fki.tic.heia-fr.ch/databases/iam-handwriting-database),
-which has variable length ground-truth targets. Each sample in the dataset is an image of some
-handwritten text, and its corresponding target is the string present in the image.
-The IAM Dataset is widely used across many OCR benchmarks, so we hope this example can serve as a
-good starting point for building OCR systems.
+Introduction
+-----------
+This example demonstrates handwriting recognition using the IAM Dataset, which contains 
+variable length ground-truth targets. Each sample is an image of handwritten text with 
+its corresponding text string. The IAM Dataset is widely used for OCR benchmarking.
 """
 
 """
@@ -104,6 +100,15 @@ base_image_path = os.path.join(base_path, "words")
 
 
 def get_image_paths_and_labels(samples):
+    """
+    Extract image paths and corresponding labels from samples.
+    
+    Args:
+        samples (list): List of sample entries from the dataset
+        
+    Returns:
+        tuple: (list of image paths, list of corresponding labels)
+    """
     paths = []
     corrected_samples = []
     for i, file_line in enumerate(samples):
@@ -164,6 +169,15 @@ Now we clean the validation and the test labels as well.
 
 
 def clean_labels(labels):
+    """
+    Clean raw labels by extracting only the text content.
+    
+    Args:
+        labels (list): List of raw labels from dataset
+        
+    Returns:
+        list: Cleaned labels containing only text content
+    """
     cleaned_labels = []
     for label in labels:
         label = label.split(" ")[-1].strip()
@@ -219,6 +233,16 @@ the following criteria are met:
 
 
 def distortion_free_resize(image, img_size):
+    """
+    Resize images while preserving aspect ratio and adding padding.
+    
+    Args:
+        image: Input image tensor
+        img_size: Tuple of (width, height) for target size
+        
+    Returns:
+        Resized and padded image tensor
+    """
     w, h = img_size
     image = tf.image.resize(image, size=(h, w), preserve_aspect_ratio=True)
 
@@ -274,6 +298,16 @@ image_height = 32
 
 
 def preprocess_image(image_path, img_size=(image_width, image_height)):
+    """
+    Load and preprocess an image.
+    
+    Args:
+        image_path: Path to image file
+        img_size: Target size for resizing
+        
+    Returns:
+        Preprocessed image tensor
+    """
     image = tf.io.read_file(image_path)
     image = tf.image.decode_png(image, 1)
     image = distortion_free_resize(image, img_size)
@@ -282,6 +316,17 @@ def preprocess_image(image_path, img_size=(image_width, image_height)):
 
 
 def vectorize_label(label, char_to_num, max_len): # Added char_to_num and max_len as arguments
+    """
+    Convert text labels to integer vectors.
+    
+    Args:
+        label: Text label
+        char_to_num: Character to integer mapping
+        max_len: Maximum sequence length
+        
+    Returns:
+        Vectorized label
+    """
     label = char_to_num(tf.strings.unicode_split(label, input_encoding="UTF-8"))
     length = ops.shape(label)[0]
     pad_amount = max_len - length
@@ -290,6 +335,18 @@ def vectorize_label(label, char_to_num, max_len): # Added char_to_num and max_le
 
 
 def process_images_labels(image_path, label, char_to_num, max_len): # Added char_to_num and max_len as arguments
+    """
+    Process both image and label for model input.
+    
+    Args:
+        image_path: Path to image file
+        label: Text label
+        char_to_num: Character to integer mapping
+        max_len: Maximum sequence length
+        
+    Returns:
+        dict: Processed image and label pair
+    """
     image = preprocess_image(image_path)
     # Pass char_to_num and max_len to vectorize_label
     label = vectorize_label(label, char_to_num, max_len)
@@ -297,6 +354,18 @@ def process_images_labels(image_path, label, char_to_num, max_len): # Added char
 
 
 def prepare_dataset(image_paths, labels, char_to_num, max_len): # Added char_to_num and max_len as arguments
+    """
+    Create a tf.data.Dataset for model training/evaluation.
+    
+    Args:
+        image_paths: List of image file paths
+        labels: List of text labels
+        char_to_num: Character to integer mapping
+        max_len: Maximum sequence length
+        
+    Returns:
+        tf.data.Dataset: Batched and prefetched dataset
+    """
     # Pass char_to_num and max_len to the map function
     dataset = tf.data.Dataset.from_tensor_slices((image_paths, labels)).map(
         lambda img_path, lbl: process_images_labels(img_path, lbl, char_to_num, max_len),
@@ -358,6 +427,8 @@ CTC loss, refer to [this post](https://distill.pub/2017/ctc/).
 
 @keras.saving.register_keras_serializable()
 class CTCLayer(keras.layers.Layer):
+    """Custom layer for CTC (Connectionist Temporal Classification) loss calculation."""
+    
     def __init__(self, name=None, **kwargs):
         super().__init__(name=name, **kwargs)
         self.loss_fn = tf.keras.backend.ctc_batch_cost
@@ -372,7 +443,6 @@ class CTCLayer(keras.layers.Layer):
         # Find the first occurrence of padding_token (assuming padding_token is not a valid character index)
         # This requires padding_token to be accessible here or passed.
         # A simpler approach might be needed if labels are already padded.
-        # For now, assuming label_length calculation needs adjustment based on how labels are handled.
         # The original code assumed fixed length based on shape, which might be incorrect if padded.
         # Let's stick to the original logic for now, assuming it works with the intended data pipeline.
         label_length = label_length * ops.ones(shape=(batch_len, 1), dtype="int64") # Revisit this if labels are variably padded
@@ -382,18 +452,23 @@ class CTCLayer(keras.layers.Layer):
         # At test time, just return the computed predictions.
         return y_pred
     def get_config(self):
-        # Store parameters needed to recreate the layer (excluding weights)
         config = super().get_config()
-        # Add any specific initialization arguments here
-        # config.update({"arg1": self.arg1, "arg2": self.arg2}) 
         return config
     @classmethod
     def from_config(cls, config):
-        # Recreate the layer from the config
         return cls(**config)
 
 
 def build_model(char_to_num): # Added char_to_num as argument
+    """
+    Build and compile the handwriting recognition model.
+    
+    Args:
+        char_to_num: Character to integer mapping layer
+        
+    Returns:
+        keras.Model: Compiled model
+    """
     # Inputs to the model
     input_img = keras.Input(shape=(image_width, image_height, 1), name="image")
     labels = keras.layers.Input(name="label", shape=(None,))
@@ -486,6 +561,17 @@ Now, we create a callback to monitor the edit distances.
 
 
 def calculate_edit_distance(labels, predictions, max_len): # Added max_len as argument
+    """
+    Calculate edit distance between predicted and true labels.
+    
+    Args:
+        labels: True labels
+        predictions: Model predictions
+        max_len: Maximum sequence length
+        
+    Returns:
+        float: Mean edit distance
+    """
     # Get a single batch and convert its labels to sparse tensors.
     saprse_labels = ops.cast(tf.sparse.from_dense(labels), dtype=tf.int64)
 
@@ -560,6 +646,17 @@ Now we are ready to kick off model training.
 
 # A utility function to decode the output of the network.
 def decode_batch_predictions(pred, num_to_char, max_len): # Added num_to_char and max_len as arguments
+    """
+    Decode model predictions into text.
+    
+    Args:
+        pred: Model predictions
+        num_to_char: Integer to character mapping
+        max_len: Maximum sequence length
+        
+    Returns:
+        list: Decoded text predictions
+    """
     input_len = np.ones(pred.shape[0]) * pred.shape[1]
     # Use greedy search. For complex tasks, you can use beam search.
     # Use the passed max_len

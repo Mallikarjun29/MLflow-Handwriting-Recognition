@@ -1,0 +1,2 @@
+run_index,mlflow_run_name,split_seed,learning_rate,target_epochs,final_loss,final_val_loss,final_edit_distance,test_loss,epochs_trained
+1,run_1_seed_42_lr_0.001,42,0.001,1,874.4520263671875,768.5543212890625,20.4856,757.8612670898438,1
