@@ -1,1 +1,10 @@
-venv
+venv/
+data/
+mlruns/
+__pycache__/
+IAM_Words.zip
+IAM_Words/words.tgz
+*.pyc
+*.pyo
+*.pyd
+*.db
