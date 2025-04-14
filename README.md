@@ -1,25 +1,29 @@
-[![Review Assignment Due Date](https://classroom.github.com/assets/deadline-readme-button-22041afd0340ce965d47ae6ef1cefeee28c7c493a6346c4f15d667ab976d596c.svg)](https://classroom.github.com/a/uvdj323_)
+# Assignment 08 Da24S009
 
 # MLflow Handwriting Recognition
 
 This repository contains implementations of handwriting recognition models using TensorFlow/Keras with MLflow for experiment tracking. The project focuses on recognizing handwritten text from images using deep learning techniques based on the IAM Words dataset.
 
-## Project Structure
-
-- `handwriting_recognition/`
-  - `handwriting_recognition_mlflow.py` - Implementation of a single handwriting recognition model with MLflow tracking
-  - `model_comparison_mlflow.py` - Comparison of multiple model architectures for handwriting recognition
+The `handwriting_recognition.py` file is adapted from the example provided in the Keras documentation for handwriting recognition.
 
 ## Setup and Requirements
 
-1. Make sure you have Python 3.7+ installed
+1. Make sure you have Python 3.7+ installed.
 2. Install the required packages:
 
 ```bash
-pip install tensorflow matplotlib numpy mlflow
+pip install tensorflow matplotlib numpy mlflow pandas
 ```
 
-3. To run the MLflow UI locally after training:
+3. Ensure the IAM Words dataset is downloaded and extracted correctly. Place the dataset in the following structure:
+
+```
+data/
+├── words/  # Contains the extracted word images
+└── words.txt  # Metadata file with labels and paths
+```
+
+4. To run the MLflow UI locally after training:
 
 ```bash
 mlflow ui
@@ -27,90 +31,112 @@ mlflow ui
 
 Then open your browser at http://127.0.0.1:5000 to view the experiment results.
 
-## Task 1: Single Model Implementation with MLflow
+## Project Structure
 
-This task implements a handwriting recognition model using a CNN-LSTM architecture with MLflow tracking. The model uses a Connectionist Temporal Classification (CTC) loss for sequence recognition.
-
-### Features:
-
-- CNN layers for feature extraction from input images
-- Bidirectional LSTM layers for sequence modeling
-- CTC loss for alignment-free sequence prediction
-- MLflow tracking for:
-  - Parameters (batch size, image dimensions, etc.)
-  - Metrics (training loss, validation loss, character error rate)
-  - Model artifacts (saved model, prediction visualizations)
-
-### Running the code:
-
-```bash
-cd handwriting_recognition
-python handwriting_recognition_mlflow.py
+```
+assignment-08-Mallikarjun29/
+├── data/                     # Contains the IAM Words dataset
+│   ├── words/                # Extracted word images
+│   └── words.txt             # Metadata file with labels and paths
+├── handwriting_recognition.py  # Core utilities and model definition
+├── keras_pyfunc_wrapper.py     # Custom MLflow Pyfunc wrapper for serving the model
+├── model_comparison_mlflow.py  # Script for training and comparing models with MLflow
+├── query_model.py              # Script for querying the MLflow server for predictions
+├── README.md                   # Project documentation
+└── requirements.txt            # Python dependencies (if applicable)
 ```
 
-## Task 2: Model Comparison with MLflow
+## Running the Code
 
-This task compares different model architectures for handwriting recognition:
+### Training and Comparing Models
 
-1. **Baseline CNN-LSTM** - Standard CNN with bidirectional LSTM layers
-2. **Deeper CNN-LSTM** - More convolutional layers before RNN layers
-3. **CNN-GRU** - Using GRU instead of LSTM for the recurrent layers
+The `model_comparison_mlflow.py` script trains and compares multiple handwriting recognition models with different configurations. It tracks metrics, parameters, and artifacts using MLflow.
 
-Each model is tracked separately in MLflow to compare performance and training characteristics.
-
-### Features:
-
-- Individual training runs for each model architecture
-- Comparative visualization of prediction results
-- MLflow tracking for all models
-- Final comparison summary with character error rates and training duration
-
-### Running the code:
+To run the script:
 
 ```bash
-cd handwriting_recognition
 python model_comparison_mlflow.py
 ```
 
-## Viewing Results in MLflow
+### Configurable Parameters
 
-After training, you can start the MLflow UI server to explore and compare the results:
+You can modify the following parameters in the `configs` list inside `model_comparison_mlflow.py`:
 
-```bash
-mlflow ui
+- `split_seed`: Random seed for splitting the dataset into train, validation, and test sets.
+- `learning_rate`: Learning rate for the optimizer (currently not applied unless explicitly set in the model).
+- `epochs`: Number of epochs to train the model.
+
+Example configuration:
+
+```python
+configs = [
+    {
+        "split_seed": 42,
+        "learning_rate": 0.001,
+        "epochs": 10
+    },
+    {
+        "split_seed": 123,
+        "learning_rate": 0.001,
+        "epochs": 10
+    },
+    {
+        "split_seed": 456,
+        "learning_rate": 0.001,
+        "epochs": 10
+    }
+]
 ```
 
-In the MLflow interface, you can:
+### Querying the Model
 
-1. Select the "Handwriting Recognition" experiment to view the single model results
-2. Select the "Handwriting Recognition Model Comparison" experiment to view the comparison results
-3. Compare metrics and parameters across different runs
-4. View saved models and visualizations
+The `query_model.py` script sends a preprocessed image to the MLflow server for prediction. Ensure the MLflow server is running before executing this script.
 
-## Architecture Details
+To run the script:
 
-### CNN-LSTM Architecture
+```bash
+python query_model.py
+```
 
-The models consist of:
+#### Configurable Parameters in `query_model.py`
 
-1. **Input Layer**: Processes images of shape (width, height, 1)
-2. **CNN Layers**: Extract visual features using convolutional layers and pooling operations
-3. **Reshape Layer**: Reshapes features for sequential processing
-4. **RNN Layers**: Process the sequence using bidirectional LSTM or GRU layers
-5. **Dense Layer**: Maps to character probabilities
-6. **CTC Layer**: Handles the alignment between prediction and ground truth
+1. **`TEST_IMAGE_PATH`**:
+   - Path to the test image you want to use for prediction.
+   - Update this variable in `query_model.py` to point to the desired image.
+   - Example:
+     ```python
+     TEST_IMAGE_PATH = "data/words/a01/a01-000u/a01-000u-00-01.png"
+     ```
 
-### Data Processing
+2. **`MODEL_URI_OR_RUN_ID`**:
+   - The URI or Run ID of the model you want to query.
+   - Update this variable in `query_model.py` to match the model being served.
+   - Example:
+     ```python
+     MODEL_URI_OR_RUN_ID = "runs:/<RUN_ID>/model"
+     ```
+     Replace `<RUN_ID>` with the actual Run ID of the model you want to query.
 
-The data pipeline includes:
+### Example Workflow
 
-- Loading and preprocessing images to a standardized size
-- Converting text labels to numerical representations
-- Creating batched and prefetched TensorFlow datasets for training
+1. Train and compare models:
 
-## References
+```bash
+python model_comparison_mlflow.py
+```
 
-- [MLflow Documentation](https://mlflow.org/docs/latest/)
-- [Keras Handwriting Recognition Example](https://keras.io/examples/vision/handwriting_recognition/)
-- [TensorFlow Documentation](https://www.tensorflow.org/api_docs)
-- [Connectionist Temporal Classification (CTC)](https://distill.pub/2017/ctc/)
+2. Start the MLflow server:
+
+```bash
+mlflow models serve -m "runs:/<RUN_ID>/model" -p 5001 --no-conda
+```
+
+Replace `<RUN_ID>` with the ID of the run you want to serve.
+
+3. Query the model:
+
+```bash
+python query_model.py
+```
+
+Ensure the `TEST_IMAGE_PATH` in `query_model.py` is correctly set to an image from the dataset, and `MODEL_URI_OR_RUN_ID` matches the model being served.

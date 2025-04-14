@@ -8,6 +8,9 @@ import os
 import tensorflow as tf
 from keras.layers import StringLookup
 import keras # Import keras directly
+import json # <-- Add json import
+import shutil # Make sure shutil is imported
+from keras_pyfunc_wrapper import KerasWrapper 
 
 # Import necessary functions and classes from handwriting_recognition.py
 from handwriting_recognition import (
@@ -164,6 +167,23 @@ def train_model_configuration(config, run_name, words_list_local):
                 vocabulary=char_to_num.get_vocabulary(), mask_token=None, invert=True
             )
 
+            # --- Log Vocabulary ---
+            vocabulary_list = char_to_num.get_vocabulary()
+            vocab_filename = "vocabulary.json"
+            try:
+                with open(vocab_filename, "w") as f:
+                    json.dump(vocabulary_list, f)
+                mlflow.log_artifact(vocab_filename)
+                logger.info(f"Logged vocabulary artifact: {vocab_filename}")
+            except Exception as e:
+                logger.error(f"Failed to save or log vocabulary artifact: {e}")
+            finally:
+                # Clean up the temporary file
+                if os.path.exists(vocab_filename):
+                    os.remove(vocab_filename)
+            # --- End Log Vocabulary ---
+
+
             # 6. Prepare tf.data.Dataset objects
             train_ds = prepare_dataset(train_img_paths, train_labels_cleaned, char_to_num, max_len)
             val_ds = prepare_dataset(val_img_paths, val_labels_cleaned, char_to_num, max_len)
@@ -267,12 +287,51 @@ def train_model_configuration(config, run_name, words_list_local):
             logger.info(f"Run {run_id}: Final Test Loss = {test_loss:.4f}")
 
             # Log and register model version
-            mlflow.keras.log_model(
-                model,
-                "model", # Artifact path
-                registered_model_name=f"handwriting_recognizer_seed_{config['split_seed']}"
-            )
-            logger.info(f"Logged and registered model for run {run_id}")
+            try:
+                # 1. Save the trained Keras model to a temporary path using H5 format
+                keras_model_filename = f"keras_model_{run_id}.h5" # Use .h5 extension
+                model.save(keras_model_filename) # Save in HDF5 format
+                logger.info(f"Temporarily saved Keras model to {keras_model_filename}")
+
+                # 2. Define the artifacts dictionary for the Pyfunc
+                artifacts = {
+                    "keras_model": keras_model_filename, # Path to the .h5 file
+                    # Ensure vocabulary path is correct based on how you logged it
+                    "vocabulary": mlflow.get_artifact_uri("vocabulary.json")
+                    # Or "vocabulary_artifact/vocabulary.json" if in subdir
+                }
+
+                # 3. Define code paths to include necessary scripts
+                code_paths_list = [
+                    "handwriting_recognition.py",
+                    "keras_pyfunc_wrapper.py" # Include the wrapper script itself
+                ]
+                registered_model_name = "handwriting_recognizer_pyfunc"
+                # 4. Log the model using the custom Pyfunc wrapper
+                mlflow.pyfunc.log_model(
+                    artifact_path="model",
+                    python_model=KerasWrapper(),
+                    artifacts=artifacts,
+                    registered_model_name=registered_model_name,
+                    # --- Explicitly add code_paths ---
+                    code_paths=code_paths_list
+                    # ----------------------------------
+                    # pip_requirements=[...] # Keep if you added specific requirements
+                )
+                logger.info(f"Logged custom Pyfunc wrapper and artifacts for run {run_id}")
+
+                # 5. Clean up the temporary Keras model file
+                if os.path.exists(keras_model_filename):
+                    os.remove(keras_model_filename)
+                    logger.info(f"Removed temporary Keras model file: {keras_model_filename}")
+
+            except Exception as log_reg_e:
+                logger.error(f"Error logging/registering custom Pyfunc model: {log_reg_e}")
+                # Clean up if saving failed partially
+                if 'keras_model_filename' in locals() and os.path.exists(keras_model_filename):
+                    os.remove(keras_model_filename)
+                raise log_reg_e
+            # --- End Modify Model Logging ---
 
             # Extract final metrics from history, handling potential early stopping
             final_epoch = len(history.history['loss']) -1
@@ -312,16 +371,15 @@ def main():
                 "learning_rate": 0.001, # Note: LR currently not applied unless build_model/compile is modified
                 "epochs": 10 # Reduced for faster testing, increase for real runs
             },
-            {
-                "split_seed": 123,
+            { 
+                "split_seed": 123, # Different seed
                 "learning_rate": 0.001,
-                "epochs": 10
+                "epochs": 10 # Or desired epochs
             },
-            # Add more configurations if needed
-            {
-                "split_seed": 456,
+            { 
+                "split_seed": 456, # Different seed
                 "learning_rate": 0.001,
-                "epochs": 10
+                "epochs": 10 # Or desired epochs
             }
         ]
 

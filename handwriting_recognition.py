@@ -356,10 +356,10 @@ Our model will use the CTC loss as an endpoint layer. For a detailed understandi
 CTC loss, refer to [this post](https://distill.pub/2017/ctc/).
 """
 
-
+@keras.saving.register_keras_serializable()
 class CTCLayer(keras.layers.Layer):
-    def __init__(self, name=None):
-        super().__init__(name=name)
+    def __init__(self, name=None, **kwargs):
+        super().__init__(name=name, **kwargs)
         self.loss_fn = tf.keras.backend.ctc_batch_cost
 
     def call(self, y_true, y_pred):
@@ -381,6 +381,16 @@ class CTCLayer(keras.layers.Layer):
 
         # At test time, just return the computed predictions.
         return y_pred
+    def get_config(self):
+        # Store parameters needed to recreate the layer (excluding weights)
+        config = super().get_config()
+        # Add any specific initialization arguments here
+        # config.update({"arg1": self.arg1, "arg2": self.arg2}) 
+        return config
+    @classmethod
+    def from_config(cls, config):
+        # Recreate the layer from the config
+        return cls(**config)
 
 
 def build_model(char_to_num): # Added char_to_num as argument
